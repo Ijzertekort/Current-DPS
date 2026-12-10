@@ -121,6 +121,7 @@ public class DpsCalculator
 		}
 
 		recordStanceAndLevelBoosts(player, atkType, stance, bonuses);
+		recordTargetDefenceReductions(monster, bonuses);
 
 		int npcDefRoll = computeNpcDefenceRoll(player, monster, atkType);
 		int maxAttackRoll;
@@ -129,7 +130,7 @@ public class DpsCalculator
 		if (atkType.isMelee())
 		{
 			maxAttackRoll = computeMeleeAttackRoll(player, monster, atkType, stance, onSlayerTask, bonuses);
-			minMax = computeMeleeMinMaxHit(player, monster, stance, onSlayerTask, bonuses);
+			minMax = computeMeleeMinMaxHit(player, monster, stance, effectiveSize, onSlayerTask, bonuses);
 		}
 		else if (atkType == AttackType.RANGED)
 		{
@@ -160,7 +161,16 @@ public class DpsCalculator
 		double expectedDamage = outcome.expectedDamage;
 		int displayMaxHit = outcome.displayMaxHit;
 
-		double attackIntervalSec = speedTicks * SECONDS_PER_TICK;
+		double effectiveSpeedTicks = speedTicks;
+		if (atkType.isMelee() && isWearingBloodMoonSet(player))
+		{
+			// Blood Moon set: 33% chance per accurate hitsplat (Dual macuahuitl hits twice, 2nd conditional on 1st) to reduce attack delay by 1t
+			double procChance = (accuracy / 3.0) + (accuracy * accuracy * 2.0 / 9.0);
+			effectiveSpeedTicks = Math.max(1.0, speedTicks - procChance);
+			addUniqueBonus(bonuses, "Blood Moon Set", "33% chance per accurate hit for -1t attack delay");
+		}
+
+		double attackIntervalSec = effectiveSpeedTicks * SECONDS_PER_TICK;
 		double dps = attackIntervalSec > 0 ? (expectedDamage / attackIntervalSec) : 0.0;
 		int monsterHp = monster.getSkills().getHp();
 		double ttk = (dps > 0.0 && monsterHp > 0) ? (monsterHp / dps) : 0.0;
@@ -362,6 +372,17 @@ public class DpsCalculator
 			addUniqueBonus(bonuses, "Brimstone ring", "25% chance to ignore 10% target magic defence");
 		}
 
+		if (atkType == AttackType.MAGIC && isWearingAny(player, "Confliction gauntlets"))
+		{
+			EquippedItem weapon = player.getItem(EquipmentInventorySlot.WEAPON);
+			if (weapon == null || !weapon.isTwoHanded())
+			{
+				double doubleRoll = getFangAccuracyRoll(atkRoll, defRoll);
+				hitChance = doubleRoll / (1.0 + doubleRoll - hitChance);
+				addUniqueBonus(bonuses, "Confliction gauntlets", "Enhanced double-roll Magic accuracy (1H weapon)");
+			}
+		}
+
 		return Math.max(0.0, Math.min(1.0, hitChance));
 	}
 
@@ -510,6 +531,7 @@ public class DpsCalculator
 		PlayerState player,
 		MonsterStats monster,
 		CombatStance stance,
+		int effectiveSize,
 		boolean onTask,
 		List<ActiveBonus> bonuses)
 	{
@@ -531,12 +553,17 @@ public class DpsCalculator
 			}
 		}
 
-		if (isWearingAny(player, "Soulreaper axe"))
+		if (isWearingAny(player, "Soulreaper axe", "Soulreaper axe (o)"))
 		{
-			// 5 Soul Stacks = +30% of base/boosted Strength added before stance (additive with prayer)
-			int srBonus = (baseLevel * 30) / 100;
-			effectiveLevel += srBonus;
-			addUniqueBonus(bonuses, "Soulreaper axe (5 stacks)", "+30% Strength (" + srBonus + " eff. Str)");
+			int stacks = Math.max(0, Math.min(5, player.getSoulreaperStacks()));
+			if (stacks > 0)
+			{
+				// +6% of boosted Strength per Soul Stack (up to +30% at 5 stacks), additive with prayer
+				int pct = stacks * 6;
+				int srBonus = (baseLevel * pct) / 100;
+				effectiveLevel += srBonus;
+				addUniqueBonus(bonuses, "Soulreaper axe (" + stacks + " stacks)", "+" + pct + "% Strength (+" + srBonus + " eff. Str)");
+			}
 		}
 
 		effectiveLevel += 8 + stance.getMeleeStrengthBonus();
@@ -655,6 +682,12 @@ public class DpsCalculator
 			maxHit = maxHit - shrink;
 		}
 
+		if (isObligatorPassiveActive(player) && effectiveSize >= 2)
+		{
+			int sizeBonusPct = effectiveSize == 2 ? 20 : 40;
+			maxHit = (maxHit * (100 + sizeBonusPct)) / 100;
+		}
+
 		return new int[]{minHit, maxHit};
 	}
 
@@ -744,7 +777,7 @@ public class DpsCalculator
 			addUniqueBonus(bonuses, "Wilderness Bow", "+50% Accuracy & Damage in Wilderness");
 		}
 
-		if (monster.hasAttribute("dragon") && isWearingAny(player, "Dragon hunter crossbow"))
+		if (monster.hasAttribute("dragon") && isWearingAny(player, "Dragon hunter crossbow", "Dragon hunter crossbow (b)", "Dragon hunter crossbow (t)"))
 		{
 			attackRoll = (attackRoll * 13) / 10;
 			addUniqueBonus(bonuses, "Dragon hunter crossbow", "+30% Accuracy & +25% Damage vs Dragons");
@@ -988,7 +1021,7 @@ public class DpsCalculator
 			{
 				attackRoll = (attackRoll * 6) / 5;
 			}
-			else if (isWearingAny(player, "Dragon hunter crossbow"))
+			else if (isWearingAny(player, "Dragon hunter crossbow", "Dragon hunter crossbow (b)", "Dragon hunter crossbow (t)"))
 			{
 				attackRoll = (attackRoll * 13) / 10;
 			}
@@ -1157,7 +1190,7 @@ public class DpsCalculator
 			{
 				maxHit = (maxHit * 6) / 5;
 			}
-			else if (isWearingAny(player, "Dragon hunter crossbow"))
+			else if (isWearingAny(player, "Dragon hunter crossbow", "Dragon hunter crossbow (b)", "Dragon hunter crossbow (t)"))
 			{
 				maxHit = (maxHit * 5) / 4;
 			}
@@ -1257,6 +1290,10 @@ public class DpsCalculator
 		if (isWearingAny(player, "Accursed sceptre", "Eye of Ayak"))
 		{
 			return Math.max(1, magicLevel / 3 - 6);
+		}
+		if (isWearingAny(player, "Zorya's tome"))
+		{
+			return Math.max(1, magicLevel / 3 - 10);
 		}
 		if (isWearingAny(player, "Thammaron's sceptre"))
 		{
@@ -1444,6 +1481,36 @@ public class DpsCalculator
 			addUniqueBonus(bonuses, "Target Flat Armour", sign + " damage per accurate hitsplat");
 		}
 
+		boolean obligatorPassive = atkType.isMelee() && isObligatorPassiveActive(player);
+		int obligatorRolls = 1;
+		if (obligatorPassive)
+		{
+			MonsterStats.Defensive mDef = monster.getDefensive();
+			obligatorRolls = 2
+				+ (mDef != null && mDef.getStab() > mDef.getCrush() ? 1 : 0)
+				+ (mDef != null && mDef.getSlash() > mDef.getCrush() ? 1 : 0);
+			String sizeNote = monsterSize >= 3 ? "+40% Max Hit (3x3+), " : (monsterSize == 2 ? "+20% Max Hit (2x2), " : "");
+			addUniqueBonus(bonuses, "Obligator (Thrust)", sizeNote + "best of " + obligatorRolls + " damage rolls");
+		}
+
+		boolean veracsSet = atkType.isMelee() && isWearingVeracs(player);
+		if (veracsSet)
+		{
+			addUniqueBonus(bonuses, "Verac's Set", "25% chance to ignore defence and deal +1 damage");
+		}
+
+		boolean karilsDamned = atkType == AttackType.RANGED && isWearingKarilsWithDamned(player);
+		if (karilsDamned)
+		{
+			addUniqueBonus(bonuses, "Karil's + Amulet of the Damned", "25% chance for an extra 50% damage hit");
+		}
+
+		boolean ahrimsDamned = atkType == AttackType.MAGIC && isWearingAhrimsWithDamned(player);
+		if (ahrimsDamned)
+		{
+			addUniqueBonus(bonuses, "Ahrim's + Amulet of the Damned", "25% chance for +30% Magic damage");
+		}
+
 		double totalExpected = 0.0;
 		int totalDisplayMax = 0;
 
@@ -1455,25 +1522,67 @@ public class DpsCalculator
 			double splatAcc = (dualMacuahuitlDependent && sIdx == 1) ? (accuracy * accuracy) : accuracy;
 
 			double sumGivenHit = 0.0;
+			double sumVeracProc = 0.0;
 			int splatDisplayMax = 0;
 
 			for (int roll = sMin; roll <= sMax; roll++)
 			{
+				double weight;
+				if (obligatorPassive && obligatorRolls > 1 && sMin == 0 && sMax >= 0)
+				{
+					// Exact PMF of max of k independent uniform rolls on [0..sMax]
+					double pHi = Math.pow((roll + 1.0) / count, obligatorRolls);
+					double pLo = Math.pow((double) roll / count, obligatorRolls);
+					weight = pHi - pLo;
+				}
+				else
+				{
+					weight = 1.0 / count;
+				}
+
 				if (kerisProc)
 				{
 					double normal = transformSingleRoll(roll, dharok, player, bneckObsidian, markDemonbane, markDemonbanePct, monster, twinflameEcho, corpHalf, zulrahCap, flatArmour);
 					double triple = transformSingleRoll(roll * 3, dharok, player, bneckObsidian, markDemonbane, markDemonbanePct, monster, twinflameEcho, corpHalf, zulrahCap, flatArmour);
-					sumGivenHit += (50.0 / 51.0) * normal + (1.0 / 51.0) * triple;
+					sumGivenHit += weight * ((50.0 / 51.0) * normal + (1.0 / 51.0) * triple);
 					splatDisplayMax = Math.max(splatDisplayMax, maxSingleRoll(roll, dharok, player, bneckObsidian, markDemonbane, markDemonbanePct, monster, twinflameEcho, corpHalf, zulrahCap, flatArmour));
 				}
 				else
 				{
-					sumGivenHit += transformSingleRoll(roll, dharok, player, bneckObsidian, markDemonbane, markDemonbanePct, monster, twinflameEcho, corpHalf, zulrahCap, flatArmour);
+					double baseDmg = transformSingleRoll(roll, dharok, player, bneckObsidian, markDemonbane, markDemonbanePct, monster, twinflameEcho, corpHalf, zulrahCap, flatArmour);
+					if (karilsDamned)
+					{
+						double extraHit = transformSingleRoll(roll / 2, false, player, false, false, 0, monster, false, corpHalf, zulrahCap, flatArmour);
+						sumGivenHit += weight * (baseDmg + 0.25 * extraHit);
+					}
+					else if (ahrimsDamned)
+					{
+						double boostedDmg = transformSingleRoll((roll * 13) / 10, false, player, false, markDemonbane, markDemonbanePct, monster, twinflameEcho, corpHalf, zulrahCap, flatArmour);
+						sumGivenHit += weight * (0.75 * baseDmg + 0.25 * boostedDmg);
+					}
+					else
+					{
+						sumGivenHit += weight * baseDmg;
+					}
 					splatDisplayMax = Math.max(splatDisplayMax, maxSingleRoll(roll, dharok, player, bneckObsidian, markDemonbane, markDemonbanePct, monster, twinflameEcho, corpHalf, zulrahCap, flatArmour));
+				}
+
+				if (veracsSet)
+				{
+					double veracHit = applyNpcPostModifiers(Math.max(1, roll + 1), corpHalf, zulrahCap, flatArmour);
+					sumVeracProc += weight * veracHit;
+					splatDisplayMax = Math.max(splatDisplayMax, maxNpcPostModifiers(Math.max(1, roll + 1), corpHalf, zulrahCap, flatArmour));
 				}
 			}
 
-			totalExpected += splatAcc * (sumGivenHit / count);
+			if (veracsSet)
+			{
+				totalExpected += 0.25 * sumVeracProc + 0.75 * splatAcc * sumGivenHit;
+			}
+			else
+			{
+				totalExpected += splatAcc * sumGivenHit;
+			}
 			totalDisplayMax += splatDisplayMax;
 		}
 
@@ -1689,6 +1798,32 @@ public class DpsCalculator
 		}
 	}
 
+	private static void recordTargetDefenceReductions(MonsterStats monster, List<ActiveBonus> bonuses)
+	{
+		if (monster == null || monster.getSkills() == null)
+		{
+			return;
+		}
+		if (monster.getDrainedDef() > 0)
+		{
+			int effDef = monster.getSkills().getDef();
+			int baseDef = effDef + monster.getDrainedDef();
+			addUniqueBonus(bonuses, "Target Def Drained", "-" + monster.getDrainedDef() + " (" + effDef + "/" + baseDef + ")");
+		}
+		if (monster.getDrainedMagic() > 0)
+		{
+			int effMag = monster.getSkills().getMagic();
+			int baseMag = effMag + monster.getDrainedMagic();
+			addUniqueBonus(bonuses, "Target Mag Drained", "-" + monster.getDrainedMagic() + " (" + effMag + "/" + baseMag + ")");
+		}
+		if (monster.getDrainedMagicDef() > 0 && monster.getDefensive() != null)
+		{
+			int effMagDef = monster.getDefensive().getMagic();
+			int baseMagDef = effMagDef + monster.getDrainedMagicDef();
+			addUniqueBonus(bonuses, "Target Mag Def Drained", "-" + monster.getDrainedMagicDef() + " (" + effMagDef + "/" + baseMagDef + ")");
+		}
+	}
+
 	private static void addStatDelta(List<ActiveBonus> bonuses, String name, int boosted, int base)
 	{
 		int delta = boosted - base;
@@ -1893,14 +2028,61 @@ public class DpsCalculator
 
 	private static boolean isWearingScythe(PlayerState player)
 	{
-		EquippedItem w = player.getItem(EquipmentInventorySlot.WEAPON);
-		return w != null && w.getName() != null && w.getName().toLowerCase(Locale.ROOT).contains("of vitur");
+		return containsItemName(player.getItem(EquipmentInventorySlot.WEAPON), "of vitur");
 	}
 
 	private static boolean isWearingKeris(PlayerState player)
 	{
-		EquippedItem w = player.getItem(EquipmentInventorySlot.WEAPON);
-		return w != null && w.getName() != null && w.getName().toLowerCase(Locale.ROOT).contains("keris");
+		return containsItemName(player.getItem(EquipmentInventorySlot.WEAPON), "keris");
+	}
+
+	private static boolean isObligatorPassiveActive(PlayerState player)
+	{
+		EquippedItem wep = player.getItem(EquipmentInventorySlot.WEAPON);
+		if (wep == null || !isWearingAny(player, "Obligator"))
+		{
+			return false;
+		}
+		if ("Uncharged".equalsIgnoreCase(wep.getVersion()))
+		{
+			return false;
+		}
+		CombatStyleOption style = player.getCombatStyle();
+		return style != null && "Thrust".equalsIgnoreCase(style.getName());
+	}
+
+	private static boolean isWearingBloodMoonSet(PlayerState player)
+	{
+		return hasPrefix(player.getItem(EquipmentInventorySlot.HEAD), "Blood moon helm")
+			&& hasPrefix(player.getItem(EquipmentInventorySlot.BODY), "Blood moon chestplate")
+			&& hasPrefix(player.getItem(EquipmentInventorySlot.LEGS), "Blood moon tassets")
+			&& hasPrefix(player.getItem(EquipmentInventorySlot.WEAPON), "Dual macuahuitl");
+	}
+
+	private static boolean isWearingVeracs(PlayerState player)
+	{
+		return hasPrefix(player.getItem(EquipmentInventorySlot.HEAD), "Verac's helm")
+			&& hasPrefix(player.getItem(EquipmentInventorySlot.BODY), "Verac's brassard")
+			&& hasPrefix(player.getItem(EquipmentInventorySlot.LEGS), "Verac's plateskirt")
+			&& hasPrefix(player.getItem(EquipmentInventorySlot.WEAPON), "Verac's flail");
+	}
+
+	private static boolean isWearingKarilsWithDamned(PlayerState player)
+	{
+		return hasPrefix(player.getItem(EquipmentInventorySlot.HEAD), "Karil's coif")
+			&& hasPrefix(player.getItem(EquipmentInventorySlot.BODY), "Karil's leathertop")
+			&& hasPrefix(player.getItem(EquipmentInventorySlot.LEGS), "Karil's leatherskirt")
+			&& hasPrefix(player.getItem(EquipmentInventorySlot.WEAPON), "Karil's crossbow")
+			&& hasPrefix(player.getItem(EquipmentInventorySlot.AMULET), "Amulet of the damned");
+	}
+
+	private static boolean isWearingAhrimsWithDamned(PlayerState player)
+	{
+		return hasPrefix(player.getItem(EquipmentInventorySlot.HEAD), "Ahrim's hood")
+			&& hasPrefix(player.getItem(EquipmentInventorySlot.BODY), "Ahrim's robetop")
+			&& hasPrefix(player.getItem(EquipmentInventorySlot.LEGS), "Ahrim's robeskirt")
+			&& hasPrefix(player.getItem(EquipmentInventorySlot.WEAPON), "Ahrim's staff")
+			&& hasPrefix(player.getItem(EquipmentInventorySlot.AMULET), "Amulet of the damned");
 	}
 
 	private static boolean isWearingDharok(PlayerState player)
@@ -1918,12 +2100,7 @@ public class DpsCalculator
 	private static boolean isWearingCrystalBowOrBowfa(PlayerState player)
 	{
 		EquippedItem w = player.getItem(EquipmentInventorySlot.WEAPON);
-		if (w == null || w.getName() == null)
-		{
-			return false;
-		}
-		String lower = w.getName().toLowerCase(Locale.ROOT);
-		return lower.contains("crystal bow") || lower.contains("bow of faerdhinen");
+		return containsItemName(w, "crystal bow") || containsItemName(w, "bow of faerdhinen");
 	}
 
 	private static int countCrystalArmourUnits(PlayerState player)
@@ -2003,9 +2180,12 @@ public class DpsCalculator
 	private static boolean isChargedTome(PlayerState player, String tomeName)
 	{
 		EquippedItem shield = player.getItem(EquipmentInventorySlot.SHIELD);
-		return shield != null && shield.getName() != null
-			&& shield.getName().equalsIgnoreCase(tomeName)
-			&& !"Uncharged".equalsIgnoreCase(shield.getVersion());
+		if (shield == null || "Uncharged".equalsIgnoreCase(shield.getVersion()))
+		{
+			return false;
+		}
+		return (shield.getCanonicalName() != null && shield.getCanonicalName().equalsIgnoreCase(tomeName))
+			|| (shield.getName() != null && shield.getName().equalsIgnoreCase(tomeName));
 	}
 
 	private static boolean isGodSpellChargeApplicable(PlayerState player, SpellDefinition spell)
@@ -2057,12 +2237,28 @@ public class DpsCalculator
 			return true;
 		}
 		EquippedItem w = player.getItem(EquipmentInventorySlot.WEAPON);
-		if (w == null || w.getName() == null)
+		if (w == null)
 		{
 			return false;
 		}
-		String lower = w.getName().toLowerCase(Locale.ROOT);
+		String check = w.getCanonicalName() != null ? w.getCanonicalName() : w.getName();
+		if (check == null)
+		{
+			return false;
+		}
+		String lower = check.toLowerCase(Locale.ROOT);
 		return lower.endsWith("halberd") || (lower.contains("spear") && !lower.equals("blue moon spear"));
+	}
+
+	private static boolean containsItemName(EquippedItem item, String substring)
+	{
+		if (item == null || substring == null)
+		{
+			return false;
+		}
+		String ls = substring.toLowerCase(Locale.ROOT);
+		return (item.getCanonicalName() != null && item.getCanonicalName().toLowerCase(Locale.ROOT).contains(ls))
+			|| (item.getName() != null && item.getName().toLowerCase(Locale.ROOT).contains(ls));
 	}
 
 	private static boolean startsWithName(MonsterStats monster, String prefix)

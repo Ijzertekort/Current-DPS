@@ -130,7 +130,8 @@ public class PlayerStateExtractor
 			taskName,
 			remaining,
 			client.getVarbitValue(VarbitID.INSIDE_WILDERNESS) == 1,
-			client.getVarbitValue(VarbitID.KANDARIN_DIARY_HARD_COMPLETE) == 1
+			client.getVarbitValue(VarbitID.KANDARIN_DIARY_HARD_COMPLETE) == 1,
+			Math.max(0, Math.min(5, client.getVarpValue(VarPlayerID.SOULREAPER_STACKS)))
 		);
 	}
 
@@ -211,7 +212,8 @@ public class PlayerStateExtractor
 
 			if (eqDef != null)
 			{
-				result.put(slot, PlayerLoadoutHelper.fromDefinition(slot, eqDef, itemId, canonicalId, clientName));
+				String canonicalName = equipmentDatabase.getCanonicalName(itemId);
+				result.put(slot, PlayerLoadoutHelper.fromDefinition(slot, eqDef, itemId, canonicalId, clientName, canonicalName));
 			}
 			else
 			{

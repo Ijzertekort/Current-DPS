@@ -13,6 +13,7 @@ import com.currentdps.model.EquipmentCategory;
 import com.currentdps.model.EquippedItem;
 import com.currentdps.model.OffensivePrayer;
 import com.currentdps.model.PlayerState;
+import com.currentdps.state.LiveDefenceTracker;
 import com.currentdps.state.PlayerLoadoutHelper;
 import com.currentdps.state.PlayerStateExtractor;
 import com.currentdps.ui.CurrentDpsOverlay;
@@ -40,8 +41,10 @@ import net.runelite.api.Player;
 import net.runelite.api.events.FocusChanged;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
+import net.runelite.api.events.HitsplatApplied;
 import net.runelite.api.events.ItemContainerChanged;
 import net.runelite.api.events.MenuEntryAdded;
+import net.runelite.api.events.NpcDespawned;
 import net.runelite.api.events.StatChanged;
 import net.runelite.api.events.VarbitChanged;
 import net.runelite.api.gameval.InventoryID;
@@ -56,10 +59,12 @@ import net.runelite.client.game.ItemManager;
 import net.runelite.client.game.SpriteManager;
 import net.runelite.client.input.KeyListener;
 import net.runelite.client.input.KeyManager;
+import net.runelite.client.party.WSClient;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDependency;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.plugins.slayer.SlayerPlugin;
+import net.runelite.client.plugins.specialcounter.SpecialCounterUpdate;
 import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.NavigationButton;
 import net.runelite.client.ui.overlay.OverlayManager;
@@ -115,6 +120,12 @@ public class CurrentDpsPlugin extends Plugin
 
 	@Inject
 	private PlayerStateExtractor playerStateExtractor;
+
+	@Inject
+	private LiveDefenceTracker liveDefenceTracker;
+
+	@Inject
+	private WSClient wsClient;
 
 	@Inject
 	private DpsCalculator dpsCalculator;
@@ -199,10 +210,12 @@ public class CurrentDpsPlugin extends Plugin
 		return releasedModifier != null && (keybind.getModifiers() & releasedModifier) != 0;
 	}
 
-	// Fast hover tooltip cache (only recomputes when hovered NPC or livePlayerState changes)
+	// Fast hover tooltip cache (only recomputes when hovered NPC, livePlayerState, or live defence reductions change)
+	private int cachedHoverNpcIndex = -1;
 	private int cachedHoverNpcId = -1;
 	private boolean cachedHoverOnTask;
 	private PlayerState cachedHoverPlayerRef;
+	private DefenceReductions cachedHoverReductions;
 	private DpsResult cachedHoverResult;
 
 	// Sidebar interactive calculator state (empty by default until View DPS, Sync, or manual edit)
@@ -238,6 +251,8 @@ public class CurrentDpsPlugin extends Plugin
 
 		overlayManager.add(overlay);
 		keyManager.registerKeyListener(tooltipHotkeyListener);
+		wsClient.registerMessage(SpecialCounterUpdate.class);
+		liveDefenceTracker.clear();
 
 		panel = new CurrentDpsPanel(
 			itemManager,
@@ -283,6 +298,7 @@ public class CurrentDpsPlugin extends Plugin
 		panel = null;
 		livePlayerState = null;
 		cachedHoverResult = null;
+		liveDefenceTracker.clear();
 		pinnedNpcRef = new WeakReference<>(null);
 		log.info("Current DPS plugin stopped");
 	}
@@ -319,6 +335,10 @@ public class CurrentDpsPlugin extends Plugin
 	@Subscribe
 	public void onGameStateChanged(GameStateChanged event)
 	{
+		if (liveDefenceTracker.onGameStateChanged(event))
+		{
+			onLiveDefenceReductionsChanged();
+		}
 		if (event.getGameState() == GameState.LOGGED_IN)
 		{
 			refreshLivePlayerState();
@@ -327,6 +347,47 @@ public class CurrentDpsPlugin extends Plugin
 		{
 			livePlayerState = null;
 			cachedHoverResult = null;
+		}
+	}
+
+	@Subscribe
+	public void onNpcDespawned(NpcDespawned event)
+	{
+		if (liveDefenceTracker.onNpcDespawned(event))
+		{
+			onLiveDefenceReductionsChanged();
+		}
+	}
+
+	@Subscribe
+	public void onHitsplatApplied(HitsplatApplied event)
+	{
+		if (liveDefenceTracker.onHitsplatApplied(event))
+		{
+			onLiveDefenceReductionsChanged();
+		}
+	}
+
+	@Subscribe
+	public void onSpecialCounterUpdate(SpecialCounterUpdate event)
+	{
+		if (liveDefenceTracker.onSpecialCounterUpdate(event))
+		{
+			onLiveDefenceReductionsChanged();
+		}
+	}
+
+	private void onLiveDefenceReductionsChanged()
+	{
+		cachedHoverResult = null;
+		if (sidebarInitialized && !sidebarCustomMode)
+		{
+			NPC livePinned = pinnedNpcRef.get();
+			if (livePinned != null)
+			{
+				sidebarDefenceReductions = liveDefenceTracker.getReductions(livePinned.getIndex());
+				recalculateAndRenderSidebar();
+			}
 		}
 	}
 
@@ -357,6 +418,7 @@ public class CurrentDpsPlugin extends Plugin
 	@Subscribe
 	public void onVarbitChanged(VarbitChanged event)
 	{
+		liveDefenceTracker.onVarbitChanged(event);
 		if (client.getGameState() == GameState.LOGGED_IN)
 		{
 			scheduleLiveRefresh();
@@ -450,22 +512,30 @@ public class CurrentDpsPlugin extends Plugin
 			return null;
 		}
 
+		int npcIndex = npc.getIndex();
 		int npcId = comp.getId();
 		String cleanName = comp.getName() != null ? Text.removeTags(comp.getName()) : "Unknown";
-		MonsterStats monster = monsterDatabase.findMonster(npcId, cleanName, comp.getCombatLevel());
-		boolean onTask = playerStateExtractor.isNpcOnSlayerTask(npc, monster, player);
+		MonsterStats baseMonster = monsterDatabase.findMonster(npcId, cleanName, comp.getCombatLevel());
+		boolean onTask = playerStateExtractor.isNpcOnSlayerTask(npc, baseMonster, player);
+		DefenceReductions liveDrains = liveDefenceTracker.getReductions(npcIndex);
 
 		if (cachedHoverResult != null
+			&& cachedHoverNpcIndex == npcIndex
 			&& cachedHoverNpcId == npcId
 			&& cachedHoverOnTask == onTask
-			&& cachedHoverPlayerRef == player)
+			&& cachedHoverPlayerRef == player
+			&& liveDrains.equals(cachedHoverReductions))
 		{
 			return cachedHoverResult;
 		}
 
+		MonsterStats effectiveMonster = (baseMonster != null && !liveDrains.isEmpty())
+			? liveDrains.apply(baseMonster)
+			: baseMonster;
+
 		DpsResult computed = dpsCalculator.calculate(
 			player,
-			monster,
+			effectiveMonster,
 			cleanName,
 			npcId,
 			comp.getCombatLevel(),
@@ -474,9 +544,11 @@ public class CurrentDpsPlugin extends Plugin
 			onTask
 		);
 
+		cachedHoverNpcIndex = npcIndex;
 		cachedHoverNpcId = npcId;
 		cachedHoverOnTask = onTask;
 		cachedHoverPlayerRef = player;
+		cachedHoverReductions = liveDrains;
 		cachedHoverResult = computed;
 		return computed;
 	}
@@ -509,6 +581,7 @@ public class CurrentDpsPlugin extends Plugin
 			if (livePinned != null)
 			{
 				sidebarOnSlayerTask = playerStateExtractor.isNpcOnSlayerTask(livePinned, sidebarMonster, extracted);
+				sidebarDefenceReductions = liveDefenceTracker.getReductions(livePinned.getIndex());
 			}
 		}
 
@@ -545,7 +618,7 @@ public class CurrentDpsPlugin extends Plugin
 		sidebarCustomMode = false;
 		sidebarDisabledAttributes.clear();
 		sidebarWeaknessDisabled = false;
-		sidebarDefenceReductions = DefenceReductions.NONE;
+		sidebarDefenceReductions = liveDefenceTracker.getReductions(npc.getIndex());
 
 		recalculateAndRenderSidebar();
 		SwingUtilities.invokeLater(() ->
@@ -650,6 +723,7 @@ public class CurrentDpsPlugin extends Plugin
 				boolean chargeSpellActive,
 				boolean markOfDarknessActive,
 				boolean kandarinHardDiary,
+				int soulreaperStacks,
 				DefenceReductions defenceReductions)
 			{
 				handleSidebarExtrasUpdated(
@@ -657,6 +731,7 @@ public class CurrentDpsPlugin extends Plugin
 					chargeSpellActive,
 					markOfDarknessActive,
 					kandarinHardDiary,
+					soulreaperStacks,
 					defenceReductions
 				);
 			}
@@ -716,6 +791,7 @@ public class CurrentDpsPlugin extends Plugin
 						sidebarNpcSize = size;
 						sidebarExactIdMatch = monsterDatabase.isExactIdMatch(npcId);
 						sidebarOnSlayerTask = playerStateExtractor.isNpcOnSlayerTask(targetNpc, foundMonster, extracted);
+						sidebarDefenceReductions = liveDefenceTracker.getReductions(targetNpc.getIndex());
 					}
 				}
 				else
@@ -724,23 +800,29 @@ public class CurrentDpsPlugin extends Plugin
 					if (pinned != null)
 					{
 						sidebarOnSlayerTask = playerStateExtractor.isNpcOnSlayerTask(pinned, sidebarMonster, extracted);
+						sidebarDefenceReductions = liveDefenceTracker.getReductions(pinned.getIndex());
+					}
+					else
+					{
+						sidebarDefenceReductions = DefenceReductions.NONE;
 					}
 				}
 			}
 			else if (livePlayerState != null)
 			{
 				sidebarLoadout = livePlayerState;
+				sidebarDefenceReductions = DefenceReductions.NONE;
 			}
 			else
 			{
 				sidebarLoadout = createDefaultFallbackPlayerState();
+				sidebarDefenceReductions = DefenceReductions.NONE;
 			}
 
 			sidebarInitialized = true;
 			sidebarCustomMode = false;
 			sidebarDisabledAttributes.clear();
 			sidebarWeaknessDisabled = false;
-			sidebarDefenceReductions = DefenceReductions.NONE;
 			recalculateAndRenderSidebar();
 		});
 	}
@@ -813,7 +895,8 @@ public class CurrentDpsPlugin extends Plugin
 		if (selectedDef != null)
 		{
 			int canonicalId = equipmentDatabase.getCanonicalId(selectedDef.getId());
-			newItem = PlayerLoadoutHelper.fromDefinition(slot, selectedDef, selectedDef.getId(), canonicalId, null);
+			String canonicalName = equipmentDatabase.getCanonicalName(selectedDef.getId());
+			newItem = PlayerLoadoutHelper.fromDefinition(slot, selectedDef, selectedDef.getId(), canonicalId, null, canonicalName);
 		}
 		sidebarInitialized = true;
 		sidebarLoadout = PlayerLoadoutHelper.withUpdatedEquipmentSlot(base, slot, newItem);
@@ -885,6 +968,7 @@ public class CurrentDpsPlugin extends Plugin
 		boolean chargeSpellActive,
 		boolean markOfDarknessActive,
 		boolean kandarinHardDiary,
+		int soulreaperStacks,
 		DefenceReductions defenceReductions)
 	{
 		PlayerState base = ensureSidebarBaseLoadout();
@@ -894,7 +978,8 @@ public class CurrentDpsPlugin extends Plugin
 			inWilderness,
 			chargeSpellActive,
 			markOfDarknessActive,
-			kandarinHardDiary
+			kandarinHardDiary,
+			soulreaperStacks
 		);
 		sidebarDefenceReductions = defenceReductions != null ? defenceReductions : DefenceReductions.NONE;
 		sidebarCustomMode = true;

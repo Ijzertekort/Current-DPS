@@ -62,6 +62,7 @@ public class PlayerState
 	int slayerRemaining;
 	boolean inWilderness;
 	boolean kandarinHardDiary;
+	int soulreaperStacks;
 
 	public EquippedItem getItem(EquipmentInventorySlot slot)
 	{

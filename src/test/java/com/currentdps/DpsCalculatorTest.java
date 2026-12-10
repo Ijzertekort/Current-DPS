@@ -15,11 +15,13 @@ import com.currentdps.model.EquipmentCategory;
 import com.currentdps.model.EquippedItem;
 import com.currentdps.model.OffensivePrayer;
 import com.currentdps.model.PlayerState;
+import com.currentdps.state.LiveDefenceTracker;
 import com.currentdps.state.PlayerLoadoutHelper;
 import com.google.gson.Gson;
 import java.util.Collections;
 import java.util.List;
 import net.runelite.api.EquipmentInventorySlot;
+import net.runelite.client.plugins.specialcounter.SpecialWeapon;
 import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -267,6 +269,81 @@ public class DpsCalculatorTest
 		int expectedEmberDrain = (3 * abyssalDemon.getSkills().getDef()) / 20 + 1;
 		MonsterStats ember = DefenceReductions.builder().emberlight(1).build().apply(abyssalDemon);
 		Assert.assertEquals(abyssalDemon.getSkills().getDef() - expectedEmberDrain, ember.getSkills().getDef());
+		Assert.assertEquals(expectedEmberDrain, ember.getDrainedDef());
+
+		// 5. LiveDefenceTracker.accumulate maps Party SpecialWeapon events cleanly
+		DefenceReductions tracked = DefenceReductions.NONE;
+		tracked = LiveDefenceTracker.accumulate(tracked, SpecialWeapon.ELDER_MAUL, 42);
+		tracked = LiveDefenceTracker.accumulate(tracked, SpecialWeapon.BANDOS_GODSWORD, 55);
+		tracked = LiveDefenceTracker.accumulate(tracked, SpecialWeapon.EYE_OF_AYAK, 30);
+		Assert.assertEquals(1, tracked.getElderMaul());
+		Assert.assertEquals(55, tracked.getBgs());
+		Assert.assertEquals(30, tracked.getAyak());
+	}
+
+	@Test
+	public void testElvargDragonAttributeSoulreaperStacksAndObligator()
+	{
+		// 1. Elvarg must have 'dragon' attribute patched
+		MonsterStats elvarg = monsterDb.findMonster(817, "Elvarg", 83);
+		Assert.assertNotNull(elvarg);
+		Assert.assertTrue("Elvarg must have dragon attribute", elvarg.hasAttribute("dragon"));
+
+		// 2. Soulreaper axe scales with live soul stacks (0 vs 3 vs 5)
+		EquipmentDefinition srDef = equipmentDb.getEquipment(28338); // Soulreaper axe
+		Assert.assertNotNull(srDef);
+		EquippedItem srItem = PlayerLoadoutHelper.fromDefinition(EquipmentInventorySlot.WEAPON, srDef, 28338, 28338, null);
+		CombatStyleOption slashAgg = new CombatStyleOption("Hack", AttackType.SLASH, CombatStance.AGGRESSIVE);
+		PlayerState sr0 = PlayerLoadoutHelper.buildPlayerState(
+			Collections.singletonMap(EquipmentInventorySlot.WEAPON, srItem),
+			99, 118, 99, 118, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99,
+			EquipmentCategory.AXE, slashAgg, null, false, false,
+			Collections.emptyList(), false, null, 0, false, true, 0
+		);
+		PlayerState sr3 = PlayerLoadoutHelper.withUpdatedExtras(sr0, false, false, false, true, 3);
+		PlayerState sr5 = PlayerLoadoutHelper.withUpdatedExtras(sr0, false, false, false, true, 5);
+		DpsResult r0 = calculator.calculate(sr0, elvarg, "Elvarg", 817, 83, 3, true, false);
+		DpsResult r3 = calculator.calculate(sr3, elvarg, "Elvarg", 817, 83, 3, true, false);
+		DpsResult r5 = calculator.calculate(sr5, elvarg, "Elvarg", 817, 83, 3, true, false);
+		Assert.assertTrue("3 soul stacks must beat 0 stacks", r3.getMaxHit() > r0.getMaxHit());
+		Assert.assertTrue("5 soul stacks must beat 3 stacks", r5.getMaxHit() > r3.getMaxHit());
+
+		// 3. Obligator on Thrust gets size max-hit scaling + 2-4x best-of-rolls damage, Smash is 3 ticks
+		EquipmentDefinition obDef = equipmentDb.getEquipment(34715); // Obligator (Charged)
+		Assert.assertNotNull(obDef);
+		EquippedItem obItem = PlayerLoadoutHelper.fromDefinition(EquipmentInventorySlot.WEAPON, obDef, 34715, 34715, null);
+		CombatStyleOption thrust = new CombatStyleOption("Thrust", AttackType.CRUSH, CombatStance.AGGRESSIVE);
+		CombatStyleOption smash = new CombatStyleOption("Smash", AttackType.CRUSH, CombatStance.AGGRESSIVE);
+		PlayerState obThrust = PlayerLoadoutHelper.buildPlayerState(
+			Collections.singletonMap(EquipmentInventorySlot.WEAPON, obItem),
+			99, 118, 99, 118, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99,
+			EquipmentCategory.CHAIN_MACE, thrust, null, false, false,
+			Collections.emptyList(), false, null, 0, false, true, 0
+		);
+		PlayerState obSmash = PlayerLoadoutHelper.withCombatStyleAndSpell(obThrust, smash, null);
+		Assert.assertEquals(3, obSmash.getEffectiveAttackSpeed());
+
+		// Against a 3x3 boss (Vorkath) with stab/slash def > crush def or size 3+, Thrust gets +40% max hit & multi-roll
+		MonsterStats nightmare = monsterDb.findMonster(9425, "The Nightmare", 814);
+		Assert.assertNotNull(nightmare);
+		DpsResult obThrustRes = calculator.calculate(obThrust, nightmare, "The Nightmare", 9425, 814, 5, true, false);
+		DpsResult obSmashRes = calculator.calculate(obSmash, nightmare, "The Nightmare", 9425, 814, 5, true, false);
+		Assert.assertTrue("Obligator Thrust on 3x3+ boss must have higher max hit (+40%) than Smash",
+			obThrustRes.getMaxHit() > obSmashRes.getMaxHit());
+		Assert.assertTrue("Obligator Thrust active bonuses must list Obligator (Thrust)",
+			obThrustRes.getActiveBonuses().stream().anyMatch(b -> "Obligator (Thrust)".equals(b.getSource())));
+
+		// 4. Target Def Drained appears in Active Bonuses
+		MonsterStats drainedNightmare = DefenceReductions.builder().elderMaul(1).build().apply(nightmare);
+		DpsResult drainedRes = calculator.calculate(obThrust, drainedNightmare, "The Nightmare", 9425, 814, 5, true, false);
+		Assert.assertTrue("Drained target must show Target Def Drained in active bonuses",
+			drainedRes.getActiveBonuses().stream().anyMatch(b -> "Target Def Drained".equals(b.getSource())));
+
+		// 5. Ornament kits, Bounty Hunter, Clue & League variants resolve to canonical names
+		Assert.assertEquals("Soulreaper axe", equipmentDb.getCanonicalName(33335)); // Soulreaper axe (o)
+		Assert.assertEquals("Abyssal whip", equipmentDb.getCanonicalName(26482));   // Abyssal whip (or)
+		Assert.assertEquals("Abyssal whip", equipmentDb.getCanonicalName(12774));   // Frozen abyssal whip
+		Assert.assertEquals("Dragon hunter crossbow", equipmentDb.getCanonicalName(25916)); // DHCB (t)
 	}
 
 	private static PlayerState buildSingleWeaponPlayer(int weaponId, int combatSkillLevel, CombatStyleOption style)

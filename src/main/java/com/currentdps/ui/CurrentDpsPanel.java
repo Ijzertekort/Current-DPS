@@ -100,6 +100,7 @@ public class CurrentDpsPanel extends PluginPanel
 			boolean chargeSpellActive,
 			boolean markOfDarknessActive,
 			boolean kandarinHardDiary,
+			int soulreaperStacks,
 			DefenceReductions defenceReductions
 		);
 	}
@@ -221,6 +222,7 @@ public class CurrentDpsPanel extends PluginPanel
 	private final JCheckBox chargeSpellCheckBox = createSmallCheckBox("Charge Spell (+10 God spells)");
 	private final JCheckBox markOfDarknessCheckBox = createSmallCheckBox("Mark of Darkness (Demonbane)");
 	private final JCheckBox kandarinHardCheckBox = createSmallCheckBox("Kandarin Hard Diary (Bolts)");
+	private final JSpinner soulreaperStacksSpinner = createStatSpinner(0, 0, 5);
 	private final JLabel defDrainSummaryLabel = new JLabel("Def Drained: 0 (0.0%)");
 	private final JSpinner elderMaulSpinner = createStatSpinner(0, 0, 20);
 	private final JSpinner dwhSpinner = createStatSpinner(0, 0, 20);
@@ -766,6 +768,19 @@ public class CurrentDpsPanel extends PluginPanel
 		panel.add(markOfDarknessCheckBox);
 		panel.add(Box.createVerticalStrut(2));
 		panel.add(kandarinHardCheckBox);
+		panel.add(Box.createVerticalStrut(6));
+
+		JPanel srRow = new JPanel(new BorderLayout(6, 0));
+		srRow.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+		srRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+		srRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 24));
+		JLabel srLabel = new JLabel("Soulreaper Stacks (0-5):");
+		styleSmallLabel(srLabel, Color.WHITE);
+		soulreaperStacksSpinner.setToolTipText("Active Soulreaper axe soul stacks (+6% Strength per stack)");
+		soulreaperStacksSpinner.addChangeListener(e -> fireExtrasUpdated());
+		srRow.add(srLabel, BorderLayout.WEST);
+		srRow.add(soulreaperStacksSpinner, BorderLayout.EAST);
+		panel.add(srRow);
 		return panel;
 	}
 
@@ -1042,6 +1057,7 @@ public class CurrentDpsPanel extends PluginPanel
 			chargeSpellCheckBox.isSelected(),
 			markOfDarknessCheckBox.isSelected(),
 			kandarinHardCheckBox.isSelected(),
+			(Integer) soulreaperStacksSpinner.getValue(),
 			readDefenceReductionsFromControls()
 		);
 	}
@@ -1131,6 +1147,7 @@ public class CurrentDpsPanel extends PluginPanel
 			chargeSpellCheckBox.setSelected(false);
 			markOfDarknessCheckBox.setSelected(false);
 			kandarinHardCheckBox.setSelected(false);
+			soulreaperStacksSpinner.setValue(0);
 			elderMaulSpinner.setValue(0);
 			dwhSpinner.setValue(0);
 			bgsSpinner.setValue(0);
@@ -1510,6 +1527,7 @@ public class CurrentDpsPanel extends PluginPanel
 		chargeSpellCheckBox.setSelected(ps.isChargeSpellActive());
 		markOfDarknessCheckBox.setSelected(ps.isMarkOfDarknessActive());
 		kandarinHardCheckBox.setSelected(ps.isKandarinHardDiary());
+		soulreaperStacksSpinner.setValue(clamp(ps.getSoulreaperStacks(), 0, 5));
 		DefenceReductions dr = defenceReductions != null ? defenceReductions : DefenceReductions.NONE;
 		elderMaulSpinner.setValue(clamp(dr.getElderMaul(), 0, 20));
 		dwhSpinner.setValue(clamp(dr.getDwh(), 0, 20));

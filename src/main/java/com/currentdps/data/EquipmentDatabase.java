@@ -193,6 +193,18 @@ public class EquipmentDatabase
 		return variantToCanonicalId.getOrDefault(itemId, itemId);
 	}
 
+	public String getCanonicalName(int itemId)
+	{
+		int canonicalId = getCanonicalId(itemId);
+		EquipmentDefinition canonicalDef = equipmentById.get(canonicalId);
+		if (canonicalDef != null && canonicalDef.getName() != null)
+		{
+			return canonicalDef.getName();
+		}
+		EquipmentDefinition rawDef = equipmentById.get(itemId);
+		return rawDef != null ? rawDef.getName() : null;
+	}
+
 	public EquipmentDefinition getEquipment(int itemId)
 	{
 		if (!loaded)

@@ -264,6 +264,12 @@ public class DefenceReductions
 		skCopy.setMagic(mag);
 		skCopy.setRanged(rng);
 		copy.setSkills(skCopy);
+
+		copy.setDrainedDef(Math.max(0, baseDef - def));
+		copy.setDrainedMagic(Math.max(0, baseMag - mag));
+		int baseMagDef = monster.getDefensive() != null ? monster.getDefensive().getMagic() : 0;
+		int newMagDef = newDefStats != null ? newDefStats.getMagic() : 0;
+		copy.setDrainedMagicDef(Math.max(0, baseMagDef - newMagDef));
 		return copy;
 	}
 }

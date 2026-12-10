@@ -87,16 +87,30 @@ public final class PlayerLoadoutHelper
 		int canonicalId,
 		String displayNameOverride)
 	{
+		return fromDefinition(slot, eqDef, rawItemId, canonicalId, displayNameOverride, eqDef.getName());
+	}
+
+	public static EquippedItem fromDefinition(
+		EquipmentInventorySlot slot,
+		EquipmentDefinition eqDef,
+		int rawItemId,
+		int canonicalId,
+		String displayNameOverride,
+		String canonicalNameOverride)
+	{
 		EquipmentDefinition.CombatBonuses off = eqDef.getOffensive();
 		EquipmentDefinition.CombatBonuses def = eqDef.getDefensive();
 		EquipmentDefinition.Bonuses bon = eqDef.getBonuses();
+		String resolvedCanonicalName = (canonicalNameOverride != null && !canonicalNameOverride.isEmpty())
+			? canonicalNameOverride
+			: eqDef.getName();
 
 		return EquippedItem.builder()
 			.slot(slot)
 			.itemId(rawItemId)
 			.canonicalId(canonicalId)
 			.name(displayNameOverride != null ? displayNameOverride : eqDef.getName())
-			.canonicalName(eqDef.getName())
+			.canonicalName(resolvedCanonicalName)
 			.version(eqDef.getVersion() != null ? eqDef.getVersion() : "")
 			.category(eqDef.getCategory() != null ? eqDef.getCategory() : "")
 			.twoHanded(eqDef.isTwoHanded())
@@ -204,7 +218,8 @@ public final class PlayerLoadoutHelper
 			base.getSlayerTaskName(),
 			base.getSlayerRemaining(),
 			base.isInWilderness(),
-			base.isKandarinHardDiary()
+			base.isKandarinHardDiary(),
+			base.getSoulreaperStacks()
 		);
 	}
 
@@ -232,7 +247,8 @@ public final class PlayerLoadoutHelper
 			base.getSlayerTaskName(),
 			base.getSlayerRemaining(),
 			base.isInWilderness(),
-			base.isKandarinHardDiary()
+			base.isKandarinHardDiary(),
+			base.getSoulreaperStacks()
 		);
 	}
 
@@ -264,7 +280,8 @@ public final class PlayerLoadoutHelper
 			base.getSlayerTaskName(),
 			base.getSlayerRemaining(),
 			base.isInWilderness(),
-			base.isKandarinHardDiary()
+			base.isKandarinHardDiary(),
+			base.getSoulreaperStacks()
 		);
 	}
 
@@ -305,7 +322,8 @@ public final class PlayerLoadoutHelper
 			base.getSlayerTaskName(),
 			base.getSlayerRemaining(),
 			base.isInWilderness(),
-			base.isKandarinHardDiary()
+			base.isKandarinHardDiary(),
+			base.getSoulreaperStacks()
 		);
 	}
 
@@ -314,7 +332,8 @@ public final class PlayerLoadoutHelper
 		boolean inWilderness,
 		boolean chargeSpellActive,
 		boolean markOfDarknessActive,
-		boolean kandarinHardDiary)
+		boolean kandarinHardDiary,
+		int soulreaperStacks)
 	{
 		return buildPlayerState(
 			base.getEquipment(),
@@ -335,7 +354,8 @@ public final class PlayerLoadoutHelper
 			base.getSlayerTaskName(),
 			base.getSlayerRemaining(),
 			inWilderness,
-			kandarinHardDiary
+			kandarinHardDiary,
+			Math.max(0, Math.min(5, soulreaperStacks))
 		);
 	}
 
@@ -391,6 +411,52 @@ public final class PlayerLoadoutHelper
 		int slayerRemaining,
 		boolean inWilderness,
 		boolean kandarinHardDiary)
+	{
+		return buildPlayerState(
+			equipped,
+			baseAttack, boostedAttack,
+			baseStrength, boostedStrength,
+			baseDefence, boostedDefence,
+			baseRanged, boostedRanged,
+			baseMagic, boostedMagic,
+			baseHitpoints, boostedHitpoints,
+			basePrayer, boostedPrayer,
+			weaponCategory,
+			combatStyle,
+			autocastSpell,
+			chargeSpellActive,
+			markOfDarknessActive,
+			activePrayers,
+			hasSlayerTask,
+			slayerTaskName,
+			slayerRemaining,
+			inWilderness,
+			kandarinHardDiary,
+			0
+		);
+	}
+
+	public static PlayerState buildPlayerState(
+		Map<EquipmentInventorySlot, EquippedItem> equipped,
+		int baseAttack, int boostedAttack,
+		int baseStrength, int boostedStrength,
+		int baseDefence, int boostedDefence,
+		int baseRanged, int boostedRanged,
+		int baseMagic, int boostedMagic,
+		int baseHitpoints, int boostedHitpoints,
+		int basePrayer, int boostedPrayer,
+		EquipmentCategory weaponCategory,
+		CombatStyleOption combatStyle,
+		SpellDefinition autocastSpell,
+		boolean chargeSpellActive,
+		boolean markOfDarknessActive,
+		List<OffensivePrayer> activePrayers,
+		boolean hasSlayerTask,
+		String slayerTaskName,
+		int slayerRemaining,
+		boolean inWilderness,
+		boolean kandarinHardDiary,
+		int soulreaperStacks)
 	{
 		Map<EquipmentInventorySlot, EquippedItem> safeEq = new EnumMap<>(EquipmentInventorySlot.class);
 		if (equipped != null && !equipped.isEmpty())
@@ -461,8 +527,7 @@ public final class PlayerLoadoutHelper
 		}
 
 		// Dinh's bulwark defensive-to-strength bonus
-		if (weapon != null && weapon.getName() != null
-			&& ("Dinh's bulwark".equalsIgnoreCase(weapon.getName()) || "Dinh's blazing bulwark".equalsIgnoreCase(weapon.getName())))
+		if (weapon != null && (matchesItemName(weapon, "Dinh's bulwark") || matchesItemName(weapon, "Dinh's blazing bulwark")))
 		{
 			int defSum = totalDstab + totalDslash + totalDcrush + totalDrange;
 			totalMeleeStr += Math.max(0, (defSum - 800) / 12 - 38);
@@ -540,6 +605,7 @@ public final class PlayerLoadoutHelper
 			.slayerRemaining(slayerRemaining)
 			.inWilderness(inWilderness)
 			.kandarinHardDiary(kandarinHardDiary)
+			.soulreaperStacks(Math.max(0, Math.min(5, soulreaperStacks)))
 			.build();
 	}
 
@@ -560,14 +626,13 @@ public final class PlayerLoadoutHelper
 
 	public static boolean isChargedQuiver(EquippedItem cape)
 	{
-		if (cape == null || cape.getName() == null)
+		if (cape == null)
 		{
 			return false;
 		}
-		String name = cape.getName();
-		return "Blessed Dizana's quiver".equalsIgnoreCase(name)
-			|| "Dizana's max cape".equalsIgnoreCase(name)
-			|| ("Dizana's quiver".equalsIgnoreCase(name) && "Charged".equalsIgnoreCase(cape.getVersion()));
+		return matchesItemName(cape, "Blessed Dizana's quiver")
+			|| matchesItemName(cape, "Dizana's max cape")
+			|| (matchesItemName(cape, "Dizana's quiver") && "Charged".equalsIgnoreCase(cape.getVersion()));
 	}
 
 	public static boolean isQuiverCompatibleWeapon(EquippedItem weapon, EquipmentCategory category)
@@ -576,10 +641,9 @@ public final class PlayerLoadoutHelper
 		{
 			return false;
 		}
-		String name = weapon.getName() != null ? weapon.getName() : "";
-		return !"Heavy ballista".equalsIgnoreCase(name)
-			&& !"Light ballista".equalsIgnoreCase(name)
-			&& !"Eclipse atlatl".equalsIgnoreCase(name);
+		return !matchesItemName(weapon, "Heavy ballista")
+			&& !matchesItemName(weapon, "Light ballista")
+			&& !matchesItemName(weapon, "Eclipse atlatl");
 	}
 
 	public static int computeEffectiveAttackSpeed(
@@ -593,21 +657,24 @@ public final class PlayerLoadoutHelper
 			return Math.max(1, baseSpeed);
 		}
 		int speed = baseSpeed;
-		String weaponName = weapon != null && weapon.getName() != null ? weapon.getName() : "";
 
-		if (style.getAttackType() == AttackType.RANGED && style.getStance() == CombatStance.RAPID)
+		if (matchesItemName(weapon, "Obligator") && "Smash".equalsIgnoreCase(style.getName()))
+		{
+			speed = 3;
+		}
+		else if (style.getAttackType() == AttackType.RANGED && style.getStance() == CombatStance.RAPID)
 		{
 			speed -= 1;
 		}
 		else if (style.getStance().isAutocast())
 		{
-			if ("Harmonised Nightmare staff".equalsIgnoreCase(weaponName)
+			if (matchesItemName(weapon, "Harmonised Nightmare staff")
 				&& spell != null
 				&& "standard".equalsIgnoreCase(spell.getSpellbook()))
 			{
 				speed = 4;
 			}
-			else if ("Twinflame staff".equalsIgnoreCase(weaponName))
+			else if (matchesItemName(weapon, "Twinflame staff"))
 			{
 				speed = 6;
 			}
@@ -620,15 +687,35 @@ public final class PlayerLoadoutHelper
 		return Math.max(1, speed);
 	}
 
+	private static boolean matchesItemName(EquippedItem item, String target)
+	{
+		if (item == null || target == null)
+		{
+			return false;
+		}
+		return (item.getCanonicalName() != null && item.getCanonicalName().equalsIgnoreCase(target))
+			|| (item.getName() != null && item.getName().equalsIgnoreCase(target));
+	}
+
 	private static boolean hasNamePrefix(EquippedItem item, String prefix)
 	{
-		return item != null && item.getName() != null
-			&& item.getName().toLowerCase(Locale.ROOT).startsWith(prefix.toLowerCase(Locale.ROOT));
+		if (item == null || prefix == null)
+		{
+			return false;
+		}
+		String lp = prefix.toLowerCase(Locale.ROOT);
+		return (item.getCanonicalName() != null && item.getCanonicalName().toLowerCase(Locale.ROOT).startsWith(lp))
+			|| (item.getName() != null && item.getName().toLowerCase(Locale.ROOT).startsWith(lp));
 	}
 
 	private static boolean containsName(EquippedItem item, String substring)
 	{
-		return item != null && item.getName() != null
-			&& item.getName().toLowerCase(Locale.ROOT).contains(substring.toLowerCase(Locale.ROOT));
+		if (item == null || substring == null)
+		{
+			return false;
+		}
+		String ls = substring.toLowerCase(Locale.ROOT);
+		return (item.getCanonicalName() != null && item.getCanonicalName().toLowerCase(Locale.ROOT).contains(ls))
+			|| (item.getName() != null && item.getName().toLowerCase(Locale.ROOT).contains(ls));
 	}
 }

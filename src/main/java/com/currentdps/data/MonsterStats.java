@@ -33,6 +33,11 @@ public class MonsterStats
 
 	private Weakness weakness;
 
+	// Transient live/simulated drain tracking (populated by DefenceReductions.apply)
+	private transient int drainedDef;
+	private transient int drainedMagic;
+	private transient int drainedMagicDef;
+
 	public List<String> getAttributesSafe()
 	{
 		return attributes != null ? attributes : Collections.emptyList();

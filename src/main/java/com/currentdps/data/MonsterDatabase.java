@@ -67,6 +67,7 @@ public class MonsterDatabase
 				{
 					for (MonsterStats monster : monsters)
 					{
+						patchMissingAttributes(monster);
 						byId.putIfAbsent(monster.getId(), monster);
 						if (monster.getName() != null && !monster.getName().isEmpty())
 						{
@@ -208,6 +209,26 @@ public class MonsterDatabase
 			combined.add(m);
 		}
 		return combined;
+	}
+
+	private static void patchMissingAttributes(MonsterStats monster)
+	{
+		if (monster == null || monster.getName() == null)
+		{
+			return;
+		}
+		String lower = monster.getName().toLowerCase(Locale.ROOT);
+		// Elvarg, Corrupted/Crystalline Dragon, Revenant dragon are missing the 'dragon' attribute in upstream JSON
+		boolean isKnownDragon = lower.startsWith("elvarg")
+			|| lower.equals("corrupted dragon")
+			|| lower.equals("crystalline dragon")
+			|| lower.equals("revenant dragon");
+		if (isKnownDragon && !monster.hasAttribute("dragon"))
+		{
+			List<String> attrs = new ArrayList<>(monster.getAttributesSafe());
+			attrs.add("dragon");
+			monster.setAttributes(attrs);
+		}
 	}
 
 	private static String normalizeName(String name)

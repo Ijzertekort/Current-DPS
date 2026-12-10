@@ -181,7 +181,8 @@ public class CurrentDpsOverlay extends Overlay
 	{
 		String source = bonus.getSource() != null ? bonus.getSource() : "";
 		String effect = bonus.getEffect();
-		if ((source.endsWith(" Boost") || source.endsWith(" Drain")) && effect != null && !effect.isEmpty())
+		if ((source.endsWith(" Boost") || source.endsWith(" Drain") || source.endsWith(" Drained"))
+			&& effect != null && !effect.isEmpty())
 		{
 			int spaceIdx = effect.indexOf(' ');
 			String relative = spaceIdx > 0 ? effect.substring(0, spaceIdx) : effect;
