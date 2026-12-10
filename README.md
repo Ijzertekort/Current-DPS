@@ -1,3 +1,5 @@
+![Current DPS](icon.png)
+
 # Current DPS
 
 A PvM-only RuneLite plugin for Old School RuneScape that calculates and displays your real-time DPS against attackable monsters — both in a mouse-hover tooltip and in an interactive OSRS-style sidebar calculator.
