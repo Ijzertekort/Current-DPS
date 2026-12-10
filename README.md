@@ -6,15 +6,15 @@ A PvM-only RuneLite plugin for Old School RuneScape that calculates and displays
 
 ### Live Hover Tooltip
 - Hover over any attackable NPC to see your real-time **DPS**, **Max Hit**, **Accuracy (%)**, and **Expected TTK**.
-- Automatically reads your worn equipment (including ornament kits, Bounty Hunter variants, Clue scroll kits, and League overrides), boosted combat levels, active prayers (including Zeal, Piety, Rigour, Augury, Deadeye, Mystic Vigour), attack style, autocast spell, Slayer task, Wilderness status, and live **Soulreaper axe** soul stacks.
-- **Live Solo & Party Defence Drain Tracking**: automatically tracks defence-draining special attacks landed by you and your RuneLite Party members (`Elder maul`, `Dragon warhammer`, `Bandos godsword`, `Bone dagger`, `Dorgeshuun crossbow`, `Arclight`, `Emberlight`, `Tonalztics of Ralos`, `Accursed sceptre`, `Seercull`, `Eye of Ayak`), including boss defence floors.
+- Automatically reads your worn equipment, boosted combat levels, active prayers, attack style, autocast spell, Slayer task, Wilderness status, and live **Soulreaper axe** soul stacks.
+- **Live Solo & Party Defence Drain Tracking**: automatically tracks defence-draining special attacks landed by you and your RuneLite Party members.
 - **Fully customizable tooltip settings**:
-  - Toggle `Show Tooltip on Hover` and `Add 'View DPS' to right click menu`.
+  - Toggle `Show Tooltip on Hover`.
   - Optional configurable **Tooltip Hotkey** with both **Hold** and **Press to Toggle** modes.
   - Independently toggle **DPS**, **Max Hit**, **Accuracy**, **Expected TTK**, **Weapon Info**, and **Active Bonuses**.
 
 ### Interactive Sidebar DPS Calculator
-- Right-click any attackable monster and select **`View DPS`** (or click **`Sync`** while in combat) to load your character and target in `[Live]` mode.
+- Right-click any attackable monster and select **`View DPS`** (toggleable via `Add 'View DPS' to right click menu`), or click **`Sync`** while in combat to load your character and target in `[Live]` mode.
 - Switch to any OSRS monster, toggle monster property tags (`On Task`, `Demon`, `Dragon`, `Undead`, elemental weaknesses, etc.), and edit your loadout in `[Custom]` mode:
   - **Gear**: interactive 11-slot OSRS Worn Equipment grid with searchable item picker and weapon-relevant total attack/strength bonuses.
   - **Style**: authentic OSRS combat style buttons with icons + autocast spell selector.
